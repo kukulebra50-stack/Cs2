@@ -1,0 +1,337 @@
+-- Скрипт для Roblox: GUI с CS2 Knife (first-person) и BunnyHop как в Half-Life
+-- Поместите в StarterGui или StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- ============== GUI создание ==============
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 200, 0, 150)
+mainFrame.Position = UDim2.new(0, 20, 0.5, -75)
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 25)
+title.BackgroundTransparency = 1
+title.Text = "CS2 Knife & BunnyHop"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 16
+title.Parent = mainFrame
+
+-- Тоггл CS2 Knife
+local cs2Toggle = Instance.new("TextButton")
+cs2Toggle.Size = UDim2.new(0.9, 0, 0, 30)
+cs2Toggle.Position = UDim2.new(0.05, 0, 0, 30)
+cs2Toggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+cs2Toggle.Text = "CS2 Knife: OFF"
+cs2Toggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+cs2Toggle.Font = Enum.Font.SourceSans
+cs2Toggle.TextSize = 14
+cs2Toggle.Parent = mainFrame
+
+-- Выбор ножа (дропдаун)
+local knifeDropdownButton = Instance.new("TextButton")
+knifeDropdownButton.Size = UDim2.new(0.9, 0, 0, 25)
+knifeDropdownButton.Position = UDim2.new(0.05, 0, 0, 65)
+knifeDropdownButton.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+knifeDropdownButton.Text = "Knife: Karambit"
+knifeDropdownButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+knifeDropdownButton.Font = Enum.Font.SourceSans
+knifeDropdownButton.TextSize = 14
+knifeDropdownButton.Parent = mainFrame
+
+local knifeOptionsFrame = Instance.new("Frame")
+knifeOptionsFrame.Size = UDim2.new(0.9, 0, 0, 75)
+knifeOptionsFrame.Position = UDim2.new(0.05, 0, 0, 95)
+knifeOptionsFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+knifeOptionsFrame.BorderSizePixel = 0
+knifeOptionsFrame.Visible = false
+knifeOptionsFrame.Parent = mainFrame
+
+local knives = {
+	{Name = "Karambit", Color = Color3.fromRGB(255, 100, 100)},
+	{Name = "Butterfly Knife", Color = Color3.fromRGB(100, 255, 100)},
+	{Name = "M9 Bayonet", Color = Color3.fromRGB(100, 100, 255)},
+}
+local selectedKnife = knives[1]
+
+for i, knife in ipairs(knives) do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 25)
+	btn.Position = UDim2.new(0, 0, 0, (i-1)*25)
+	btn.BackgroundColor3 = knife.Color
+	btn.Text = knife.Name
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 13
+	btn.Parent = knifeOptionsFrame
+	btn.MouseButton1Click:Connect(function()
+		selectedKnife = knife
+		knifeDropdownButton.Text = "Knife: " .. knife.Name
+		knifeOptionsFrame.Visible = false
+		if cs2Enabled then
+			recreateViewModel() -- пересоздать модель с новым ножом
+		end
+	end)
+end
+
+knifeDropdownButton.MouseButton1Click:Connect(function()
+	knifeOptionsFrame.Visible = not knifeOptionsFrame.Visible
+end)
+
+-- Тоггл BunnyHop
+local bhToggle = Instance.new("TextButton")
+bhToggle.Size = UDim2.new(0.9, 0, 0, 30)
+bhToggle.Position = UDim2.new(0.05, 0, 0, 120)
+bhToggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+bhToggle.Text = "BunnyHop: OFF"
+bhToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+bhToggle.Font = Enum.Font.SourceSans
+bhToggle.TextSize = 14
+bhToggle.Parent = mainFrame
+
+-- ============== Логика CS2 Knife ==============
+local cs2Enabled = false
+local viewModel = nil
+local originalCameraMode = player.CameraMode
+
+-- Создаёт руку и нож в first-person
+local function createViewModel()
+	-- Удаляем старую модель
+	if viewModel then
+		viewModel:Destroy()
+	end
+	
+	viewModel = Instance.new("Model")
+	viewModel.Name = "CS2ViewModel"
+	
+	-- Рука (простой цилиндр)
+	local arm = Instance.new("Part")
+	arm.Name = "RightArm"
+	arm.Size = Vector3.new(0.5, 1.5, 0.5)
+	arm.Anchored = false
+	arm.CanCollide = false
+	arm.Color = Color3.fromRGB(225, 172, 143) -- телесный
+	local armMesh = Instance.new("CylinderMesh", arm)
+	armMesh.Scale = Vector3.new(0.7, 1, 0.7)
+	arm.Parent = viewModel
+	
+	-- Конфигурация ножа в зависимости от выбора
+	local knifeModel = Instance.new("Model")
+	knifeModel.Name = "Knife"
+	knifeModel.Parent = viewModel
+	
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.2, 1, 0.2)
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.Color = Color3.fromRGB(60, 60, 60)
+	local handleMesh = Instance.new("CylinderMesh", handle)
+	handle.Parent = knifeModel
+	
+	local blade = Instance.new("Part")
+	blade.Name = "Blade"
+	blade.Anchored = false
+	blade.CanCollide = false
+	blade.Color = Color3.fromRGB(180, 180, 180)
+	local bladeMesh = Instance.new("SpecialMesh", blade)
+	blade.Parent = knifeModel
+	
+	-- Позиционирование зависит от ножа
+	if selectedKnife.Name == "Karambit" then
+		blade.Size = Vector3.new(0.15, 0.7, 0.05)
+		bladeMesh.MeshType = Enum.MeshType.Wedge
+		bladeMesh.Scale = Vector3.new(1, 1, 1.5)
+		-- крепим лезвие к концу рукояти, изогнуто
+		local weld = Instance.new("Weld", knifeModel)
+		weld.Part0 = handle
+		weld.Part1 = blade
+		weld.C0 = CFrame.new(0, 0.5, 0) * CFrame.Angles(math.rad(30), 0, 0)
+		
+	elseif selectedKnife.Name == "Butterfly Knife" then
+		-- Баттерфляй: два "крыла" рукояти + лезвие
+		blade.Size = Vector3.new(0.15, 1, 0.05)
+		bladeMesh.MeshType = Enum.MeshType.Brick
+		bladeMesh.Scale = Vector3.new(1, 1, 1)
+		-- добавим вторую часть рукояти для анимации
+		local handle2 = Instance.new("Part")
+		handle2.Name = "Handle2"
+		handle2.Size = Vector3.new(0.2, 1, 0.2)
+		handle2.Anchored = false
+		handle2.CanCollide = false
+		handle2.Color = Color3.fromRGB(80, 80, 80)
+		local handle2Mesh = Instance.new("CylinderMesh", handle2)
+		handle2.Parent = knifeModel
+		
+		local weld1 = Instance.new("Weld", knifeModel)
+		weld1.Part0 = handle
+		weld1.Part1 = handle2
+		weld1.C0 = CFrame.new(0, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0) -- вторая половинка поперёк
+		
+		local weld2 = Instance.new("Weld", knifeModel)
+		weld2.Part0 = handle2
+		weld2.Part1 = blade
+		weld2.C0 = CFrame.new(0, 0.5, 0)
+		
+	elseif selectedKnife.Name == "M9 Bayonet" then
+		blade.Size = Vector3.new(0.1, 1.2, 0.3)
+		bladeMesh.MeshType = Enum.MeshType.Brick
+		bladeMesh.Scale = Vector3.new(1, 1, 1)
+		blade.Color = Color3.fromRGB(200, 200, 200)
+		-- классическое прямое лезвие
+		local weld = Instance.new("Weld", knifeModel)
+		weld.Part0 = handle
+		weld.Part1 = blade
+		weld.C0 = CFrame.new(0, 0.5, 0)
+	end
+	
+	-- Соединяем нож с рукой (предполагаемая позиция кисти)
+	local armWeld = Instance.new("Weld", viewModel)
+	armWeld.Part0 = arm
+	armWeld.Part1 = knifeModel
+	armWeld.C0 = CFrame.new(0.1, -0.8, -0.4) * CFrame.Angles(math.rad(50), 0, math.rad(10)) -- смещение для вида
+	
+	-- Помещаем всё в камеру
+	viewModel.Parent = camera
+	
+	-- Анимация экипировки (один раз)
+	local equipAnim = TweenService:Create(knifeModel.PrimaryPart or knifeModel, 
+		TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), 
+		{CFrame = (knifeModel.PrimaryPart or knifeModel):GetPivot() * CFrame.Angles(0, math.rad(360), 0)})
+	-- Для баттерфляй – вращение вокруг оси (handle2 вращается, но мы можем просто повернуть всю модель)
+	if selectedKnife.Name == "Butterfly Knife" then
+		-- анимация "раскрытия" – просто покажем поворот для эффекта
+		local weld = knifeModel:FindFirstChild("Weld") -- один из
+		-- проще анимировать поворот лезвия отдельно
+		local bladeWeld = knifeModel:FindFirstChildWhichIsA("Weld", true) -- ищем любой
+		-- Для простоты повернём всю модель
+		equanim = TweenService:Create(knifeModel, TweenInfo.new(0.4, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {CFrame = knifeModel:GetPivot() * CFrame.Angles(0, math.rad(180), 0)})
+	else
+		equipAnim:Play()
+	end
+end
+
+local function destroyViewModel()
+	if viewModel then
+		viewModel:Destroy()
+		viewModel = nil
+	end
+end
+
+local function recreateViewModel()
+	if cs2Enabled then
+		destroyViewModel()
+		createViewModel()
+	end
+end
+
+-- Блокировка камеры от третьего лица
+local function lockCameraFirstPerson()
+	originalCameraMode = player.CameraMode
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	player.CameraMaxZoomDistance = 0
+	player.CameraMinZoomDistance = 0
+end
+
+local function unlockCamera()
+	player.CameraMode = originalCameraMode
+	player.CameraMaxZoomDistance = 128
+	player.CameraMinZoomDistance = 0.5
+end
+
+-- ============== BunnyHop ==============
+local bunnyhopEnabled = false
+local jumpConnection = nil
+
+local function onJump(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.Space then
+		local character = player.Character
+		if not character then return end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not humanoid then return end
+		local rootPart = character:FindFirstChild("HumanoidRootPart")
+		if not rootPart then return end
+		
+		-- Проверяем, на земле ли персонаж
+		if humanoid.FloorMaterial == Enum.Material.Air then return end
+		
+		-- Направление движения
+		local moveDir = humanoid.MoveDirection
+		if moveDir.Magnitude < 0.1 then return end
+		
+		-- Определяем, идёт ли персонаж назад (отрицательное скалярное произведение с направлением камеры)
+		local camForward = camera.CFrame.LookVector
+		local forwardComponent = moveDir:Dot(camForward)
+		local isBackward = forwardComponent < -0.1
+		
+		local baseSpeed = 30 -- базовая сила прыжка
+		local speed = isBackward and (baseSpeed * 1.5) or baseSpeed
+		
+		-- Применяем импульс в направлении движения
+		local impulse = moveDir * speed
+		humanoid:ApplyImpulse(impulse)
+	end
+end
+
+-- ============== Обработчики кнопок ==============
+cs2Toggle.MouseButton1Click:Connect(function()
+	cs2Enabled = not cs2Enabled
+	if cs2Enabled then
+		cs2Toggle.Text = "CS2 Knife: ON"
+		cs2Toggle.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+		lockCameraFirstPerson()
+		createViewModel()
+	else
+		cs2Toggle.Text = "CS2 Knife: OFF"
+		cs2Toggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+		unlockCamera()
+		destroyViewModel()
+	end
+end)
+
+bhToggle.MouseButton1Click:Connect(function()
+	bunnyhopEnabled = not bunnyhopEnabled
+	if bunnyhopEnabled then
+		bhToggle.Text = "BunnyHop: ON"
+		bhToggle.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+		jumpConnection = UserInputService.InputBegan:Connect(onJump)
+	else
+		bhToggle.Text = "BunnyHop: OFF"
+		bhToggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+		if jumpConnection then
+			jumpConnection:Disconnect()
+			jumpConnection = nil
+		end
+	end
+end)
+
+-- Автоматическое пересоздание viewmodel при возрождении персонажа
+player.CharacterAdded:Connect(function(character)
+	if cs2Enabled then
+		-- Небольшая задержка, чтобы камера успела обновиться
+		task.wait(0.1)
+		lockCameraFirstPerson()
+		createViewModel()
+	end
+end)
+
+-- Очистка при выходе
+game.Destroying:Connect(function()
+	if jumpConnection then jumpConnection:Disconnect() end
+	destroyViewModel()
+end)
